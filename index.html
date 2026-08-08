@@ -1,0 +1,1701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Variables on Both Sides</title>
+<style>
+  :root{
+    --ink:#0f172a; --line:#1e293b; --muted:#64748b; --faint:#94a3b8;
+    --blue:#1d4ed8; --blue-b:#3b82f6; --blue-bg:#eff6ff;
+    --green:#059669; --green-bg:#ecfdf5;
+    --rose:#e11d48; --rose-bg:#fff1f2;
+    --page:#f8fafc; --edge:#e2e8f0;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;}
+  html{height:100%;}
+  body{
+    background:var(--page); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* the page is allowed to grow past the window and scroll. Shrinking the
+     algebra until it fit was costing more than the scrolling ever could */
+  .app{min-height:100vh;display:flex;flex-direction:column;padding:12px 16px;}
+  .wrap{width:100%;max-width:72rem;margin:0 auto;display:flex;flex-direction:column;flex:1;}
+
+  /* nav tabs */
+  .nav-tabs{display:flex;gap:6px;margin-bottom:12px;border-bottom:2px solid var(--edge);padding-bottom:2px;}
+  .tab-btn{
+    background:none; border:none; padding:8px 14px; font-size:.97rem; font-weight:600;
+    color:var(--muted); cursor:pointer; border-radius:6px 6px 0 0; transition:all .15s ease;
+  }
+  .tab-btn:hover{color:var(--ink); background:var(--edge);}
+  .tab-btn.active{color:var(--blue); border-bottom:3px solid var(--blue); background:#fff;}
+
+  /* header */
+  .top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;flex-shrink:0;}
+  h1{font-size:1.15rem;font-weight:600;text-transform:uppercase;letter-spacing:.18em;margin:0;}
+  .levels{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .score{font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .score b{color:var(--green);}
+  .tally{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:.79rem;
+         color:var(--faint);font-variant-numeric:tabular-nums;}
+  .tally span{white-space:nowrap;}
+  .tally b{color:var(--muted);font-weight:600;}
+  .tally .on,.tally .on b{color:var(--blue);}
+
+  /* work area */
+  .ghost{position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none;width:max-content;}
+  /* the directions sit across the top, so the working gets the whole width of
+     the page. A long equation is wide before it is tall, and a column of prose
+     down the side was costing the problem the room it needed most */
+  .main{flex:1;display:flex;flex-direction:column;gap:0;padding-top:8px;}
+  .work{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;
+        justify-content:flex-start;padding:22px 0 40px;}
+  /* the working and the panel under it scale together as one block, so the size is
+     set once per problem and nothing shifts underfoot part-way through a solve */
+  .stagebox{display:flex;justify-content:center;align-items:flex-start;flex-shrink:0;}
+  .stage{display:flex;flex-direction:column;align-items:center;gap:14px;transform-origin:top center;}
+
+  /* every line of working drops three cells into one grid — left side, equals,
+     right side — so the equals signs stack in a single column no matter how many
+     terms a line carries, and the columns stay put as lines are added */
+  .eq{display:grid;grid-template-columns:auto auto auto;column-gap:22px;
+      width:max-content;margin:0 auto;font-family:Georgia,"Times New Roman",serif;font-size:2.35rem;}
+  .side,.eqs{display:flex;align-items:center;gap:10px;min-height:4.1rem;white-space:nowrap;}
+  .side.lft{justify-content:flex-end;}
+  .side.rgt{justify-content:flex-start;}
+  .eqs{justify-content:center;color:var(--faint);}
+  .ruled{min-height:0;}
+  /* the divide line is a fresh move, not a continuation, so it steps down away
+     from the line it came from */
+  .side.divline,.eqs.divline{padding-top:20px;}
+  .ruled .rule{width:100%;border-top:2px solid var(--line);height:0;margin:5px 0;}
+  .gapc{min-height:0;height:16px;}
+
+  .hide{visibility:hidden;}
+  .blue{color:var(--blue);}
+  .green,.done{color:var(--green);}
+  .rose{color:var(--rose);}
+  .cancelling{text-decoration:line-through;text-decoration-thickness:2px;opacity:.6;}
+  .struck{text-decoration:line-through;text-decoration-thickness:2px;opacity:.25;}
+  .sgn{display:inline-flex;align-items:center;vertical-align:middle;}
+  /* the cleared line prints no operators at all, so the terms need their own
+     air to sit apart */
+  .gapx{display:inline-block;width:9px;}
+
+  /* stacked fractions — the divide step writes one */
+  .dfrac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;
+         line-height:1.15;margin:0 1px;font-size:.86em;}
+  .dfrac > .t,.dfrac > .b{padding:0 7px;display:flex;align-items:center;justify-content:center;}
+  .dfrac > .bar{width:100%;min-width:1.5rem;border-top:2px solid currentColor;margin:4px 0;}
+  .grow,.new{animation:grow .35s ease-out;}
+  .paren{color:var(--line);font-size:1.3em;line-height:1;}
+  .paren.tall{font-size:1.75em;font-weight:300;}
+  /* the bracket is one flex child of the line, so its own contents need spacing */
+  .brk{display:inline-flex;align-items:center;gap:5px;}
+
+  @keyframes grow{from{opacity:0;transform:translateY(-6px);}to{opacity:1;transform:none;}}
+
+  /* inputs */
+  .box{height:3.2rem;width:4.5rem;border:2px solid var(--blue-b);background:var(--blue-bg);color:var(--blue);
+       border-radius:7px;text-align:center;font-family:Georgia,"Times New Roman",serif;font-size:1.95rem;
+       outline:none;transition:border-color .15s,background .15s;}
+  .box.mini{height:2.8rem;width:4.3rem;font-size:1.7rem;}
+  .box.wide{width:5.9rem;}
+  /* holds a whole term — sign, number and letter — not just a number */
+  .box.term{width:6.6rem;}
+  /* kept near the width of the numerator above it so the fraction bar does not
+     push the numerator out of the column it shared with the line before */
+  .box.den{height:2.8rem;width:3.9rem;font-size:1.6rem;}
+  .box:focus{border-color:var(--blue);background:#fff;}
+  .box.ok{border-color:#10b981;background:var(--green-bg);color:var(--green);}
+
+  /* operation buttons */
+  .ops{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px;}
+  .op{width:6.2rem;height:5rem;border:2px solid var(--edge);background:#fff;color:var(--line);
+      border-radius:12px;cursor:pointer;font-family:Georgia,"Times New Roman",serif;font-size:2.5rem;
+      line-height:1;display:flex;align-items:center;justify-content:center;
+      transition:border-color .15s,background .15s,transform .1s;}
+  .op:hover{border-color:var(--blue-b);background:var(--blue-bg);color:var(--blue);}
+  .op:active{transform:translateY(1px);}
+  .op:focus-visible{outline:3px solid var(--blue-b);outline-offset:2px;}
+  .op.shake{animation:shake .32s;border-color:#fb7185;background:var(--rose-bg);color:var(--rose);}
+  /* the verdict buttons carry sentences rather than symbols, so they take their
+     width from the words and drop the serif face the algebra uses */
+  .op.choice{width:auto;min-width:10.5rem;height:4.4rem;padding:0 22px;font-size:1.18rem;
+             font-family:inherit;font-weight:600;text-align:center;line-height:1.25;}
+  @keyframes shake{0%,100%{transform:none;}25%{transform:translateX(-5px);}75%{transform:translateX(5px);}}
+
+  /* the panel that sits under the working */
+  .checkline{width:100%;text-align:center;font-family:Georgia,serif;font-size:1.75rem;line-height:2.1;}
+  .checkline .orig{color:var(--faint);}
+  /* the working spaces its terms with a flex gap; this line is ordinary inline
+     text, so the operators have to buy their own air */
+  .checkline .sgn{margin:0 .2em;}
+  .checkline .brk{gap:3px;}
+  .checkline .sub{margin-top:10px;}
+
+  /* the try-a-number table under a no-solution or every-number verdict */
+  .demo{display:flex;flex-direction:column;align-items:center;gap:8px;
+        font-family:Georgia,serif;font-size:1.6rem;}
+  .demo .hd{font-size:.8rem;color:var(--muted);letter-spacing:.09em;text-transform:uppercase;
+            font-weight:600;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+            margin-bottom:2px;}
+  .demo .rw{display:grid;grid-template-columns:7rem auto 1.8rem auto 2rem;
+            align-items:center;gap:0 14px;white-space:nowrap;}
+  .demo .rw .v{color:var(--muted);font-size:1.3rem;text-align:right;}
+  .demo .rw .l{text-align:right;}
+  .demo .rw .s{color:var(--faint);text-align:center;}
+  .demo .rw .r{text-align:left;}
+  .demo .rw .m{text-align:center;font-size:1.35rem;}
+
+  /* prompt bar */
+  /* it rides at the top of the window while the working is scrolled, so the
+     directions for the step you are on are never the thing that scrolled away.
+     It grows to fit a hint rather than clipping one, which it can now afford:
+     the working below is no longer competing for a fixed amount of room */
+  .promptbar{width:100%;flex-shrink:0;min-height:6rem;border-bottom:1px solid var(--edge);
+             padding:8px 0 10px 0;overflow-y:auto;--ps:1;
+             position:sticky;top:0;z-index:3;background:var(--page);
+             display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:16px;row-gap:2px;}
+  .prompt{flex:1 1 26rem;min-width:0;
+          display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;color:#334155;
+          font-size:calc(1.06rem*var(--ps));line-height:1.5;}
+  .tagline{margin-bottom:0;}
+  .skipwrap{margin-left:auto;align-self:flex-start;margin-top:2px;}
+  .prompt .math{font-family:Georgia,serif;}
+  .prompt strong{font-weight:600;}
+  .tag{display:inline-block;font-size:calc(.73rem*var(--ps,1));font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+       color:var(--blue);background:var(--blue-bg);border:1px solid #bfdbfe;border-radius:999px;
+       padding:3px 10px;white-space:nowrap;}
+  .link{background:none;border:none;padding:0;color:var(--muted);font-size:calc(.92rem*var(--ps,1));font-family:inherit;
+        text-decoration:underline;text-underline-offset:4px;cursor:pointer;}
+  .link:hover{color:var(--ink);}
+  .hintline{width:100%;font-size:calc(.94rem*var(--ps,1));color:#475569;display:flex;flex-wrap:wrap;align-items:center;gap:5px;}
+  .missline{flex:1 1 100%;margin-top:2px;font-size:calc(.94rem*var(--ps,1));color:var(--rose);}
+  .next{background:var(--ink);color:#fff;border:none;border-radius:8px;padding:10px 22px;
+        font-size:calc(1rem*var(--ps,1));font-weight:500;cursor:pointer;font-family:inherit;white-space:nowrap;}
+  .next:hover{background:#1e293b;}
+  .skip{margin-top:4px;font-size:.8rem;color:var(--faint);}
+  .row-between{display:flex;flex-wrap:wrap;align-items:center;gap:12px;width:100%;}
+
+  @media (max-width:1150px){
+    .main{padding-top:6px;}
+    .promptbar{min-height:6.6rem;}
+  }
+  @media (max-width:860px){
+    .nav-tabs{overflow-x:auto;}
+    .tab-btn{padding:6px 10px;font-size:.8rem;white-space:nowrap;}
+    .eq{font-size:1.75rem;column-gap:14px;}
+    .side,.eqs{min-height:3.2rem;gap:7px;}
+    h1{font-size:1rem;}
+    .checkline{font-size:1.4rem;line-height:1.95;}
+    .ops{gap:9px;}
+    .op{width:4.8rem;height:4rem;font-size:2rem;}
+    .op.choice{width:auto;min-width:8rem;height:3.8rem;font-size:.98rem;padding:0 14px;}
+    .box{height:2.7rem;width:3.7rem;font-size:1.55rem;}
+    .box.mini{height:2.4rem;width:3.5rem;font-size:1.35rem;}
+    .box.wide{width:4.9rem;}
+    .box.term{width:5.4rem;}
+    .box.den{height:2.4rem;width:3.2rem;font-size:1.35rem;}
+    .side.divline,.eqs.divline{padding-top:15px;}
+    .demo{font-size:1.3rem;}
+    .demo .rw{grid-template-columns:5.6rem auto 1.5rem auto 1.7rem;}
+    .promptbar{min-height:7.4rem;--ps:.95;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .grow,.new,.op.shake{animation:none;}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="wrap">
+    <div class="nav-tabs" id="navTabs"></div>
+
+    <div class="top">
+      <h1 id="title">Variables on both sides</h1>
+      <div class="levels" id="levels"></div>
+    </div>
+
+    <div class="main">
+      <div class="promptbar" id="promptbar"></div>
+
+      <div class="work">
+        <div class="stagebox" id="stagebox">
+          <div class="stage" id="stage">
+            <div class="eq" id="eq"></div>
+            <div id="panel"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- offscreen: a finished copy of the problem is drawn here and measured, so the
+     real one can be sized once and then left alone -->
+<div class="ghost" id="ghost" aria-hidden="true"></div>
+
+<script>
+
+/* ============ shell: one score, tabs state, router ============ */
+const Shell = {
+  done:0, streak:0, active:null, activeEng:null,
+  mode:"both", engines:{}, timers:[], recent:[],
+  counts:{both:0, collect:0, brackets:0, special:0},
+
+  title:"Variables on both sides",
+  kinds:[
+    {id:"both",     tab:"Both Sides",    tally:"ax + b = cx + d", name:"A variable term on each side", eng:"bs", arg:"both"},
+    {id:"collect",  tab:"Collect First", tally:"ax + b + cx",     name:"Like terms to gather first",   eng:"bs", arg:"collect"},
+    {id:"brackets", tab:"Brackets",      tally:"k(x + a)",        name:"A bracket to multiply out",    eng:"bs", arg:"brackets"},
+    {id:"special",  tab:"Always / Never",tally:"0 = 0 ?",         name:"No solution, or every number", eng:"bs", arg:"special"}
+  ],
+  kind:function(id){
+    const ks=Shell.kinds;
+    for(let i=0;i<ks.length;i++) if(ks[i].id===id) return ks[i];
+    return ks[0];
+  },
+
+  later:function(ms,fn){ Shell.timers.push(setTimeout(fn,ms)); },
+  clearTimers:function(){ Shell.timers.forEach(clearTimeout); Shell.timers=[]; },
+
+  /* One size per problem. The engine works the scale out from the finished
+     problem before the first line is drawn and holds it for every step, so the
+     writing never changes size while the student is working. */
+  scale:1,
+  applyScale:function(){
+    const stage=document.getElementById("stage");
+    if(!stage) return;
+    const box=stage.parentNode, s=Shell.scale;
+    /* a transform changes what is painted, not what is laid out, so the wrapper
+       is told the scaled size for both axes. Without the width the wrapper goes
+       on reserving the full unscaled measure and pushes a sideways scrollbar
+       onto the page, which used to be hidden by clipping the work area */
+    if(s<0.999){
+      stage.style.transform="scale("+s+")";
+      box.style.height=Math.ceil(stage.offsetHeight*s)+"px";
+      box.style.width=Math.ceil(stage.offsetWidth*s)+"px";
+    } else {
+      stage.style.transform="none";
+      box.style.height=""; box.style.width="";
+    }
+  },
+  /* only the width is asked for: the page scrolls, so height is not a limit */
+  room:function(){
+    const work=document.querySelector(".work");
+    return {w:work.clientWidth};
+  },
+  ghost:function(html){
+    const g=document.getElementById("ghost");
+    g.innerHTML=html;
+    const out=[].map.call(g.children,function(c){ return {w:c.offsetWidth, h:c.offsetHeight}; });
+    g.innerHTML="";
+    return out;
+  },
+  watchFit:function(){
+    let queued=false;
+    const go=function(){
+      if(queued) return;
+      queued=true;
+      requestAnimationFrame(function(){
+        queued=false;
+        if(Shell.onResize) Shell.onResize();
+      });
+    };
+    window.addEventListener("resize",go);
+    if(window.ResizeObserver){
+      const ro=new ResizeObserver(go);
+      ro.observe(document.querySelector(".work"));
+    }
+  },
+
+  head:function(id){
+    const c=Shell.counts;
+    document.getElementById("title").innerHTML = Shell.title;
+    document.getElementById("levels").innerHTML =
+      '<span class="score">'+Shell.done+' solved &middot; <b>'+Shell.streak+'</b> in a row</span>'
+      + '<span class="tally">'
+      + Shell.kinds.map(function(x){
+          return '<span class="'+(x.id===id?"on":"")+'" title="'+x.name+'">'+x.tally
+               + ' <b>'+c[x.id]+'</b></span>';
+        }).join("")
+      + '</span>';
+  },
+  solved:function(clean){
+    Shell.done++;
+    Shell.streak = clean ? Shell.streak+1 : 0;
+    if(Shell.active && Shell.counts[Shell.active]!==undefined) Shell.counts[Shell.active]++;
+  },
+
+  /* the same four moves on every problem: press one, then type the number */
+  OPS:[
+    ["opPlus", "add",      "+",         "Add to both sides"],
+    ["opMinus","sub",      "\u2212",    "Subtract from both sides"],
+    ["opMul",  "multiply", "(\u2009)",  "Multiply both sides"],
+    ["opDiv",  "divide",   "\u00f7",    "Divide both sides"]
+  ],
+  opsHTML:function(){
+    return '<div class="ops">'+Shell.OPS.map(function(o){
+      return '<button class="op" id="'+o[0]+'" aria-label="'+o[3]+'" title="'+o[3]+'">'+o[2]+'</button>';
+    }).join("")+'</div>';
+  },
+  bindOps:function(fn){
+    Shell.OPS.forEach(function(o){
+      const b=document.getElementById(o[0]);
+      if(b) b.onclick=function(){ fn(o[1],b); };
+    });
+  },
+  shake:function(btn){
+    if(!btn) return;
+    btn.classList.add("shake");
+    Shell.later(340,function(){ btn.classList.remove("shake"); });
+  },
+
+  /* don't let one kind of problem come up three times running in mixed mode */
+  pickKind:function(){
+    if(Shell.mode !== "mixed") return Shell.mode;
+    let pool=Shell.kinds.map(function(k){return k.id;});
+    if(Shell.recent.length>1 && Shell.recent[0]===Shell.recent[1]){
+      pool=pool.filter(function(k){return k!==Shell.recent[0];});
+    }
+    const k=pool[Math.floor(Math.random()*pool.length)];
+    Shell.recent.unshift(k); Shell.recent=Shell.recent.slice(0,2);
+    return k;
+  },
+
+  next:function(){
+    Shell.clearTimers();
+    document.getElementById("panel").innerHTML="";
+    const id=Shell.pickKind(), k=Shell.kind(id);
+    Shell.active=id; Shell.activeEng=k.eng;
+    Shell.engines[k.eng].start(k.arg);
+  },
+
+  paintTabs:function(){
+    document.getElementById("navTabs").innerHTML =
+      Shell.kinds.map(function(k){
+        return '<button class="tab-btn'+(Shell.mode===k.id?" active":"")
+             + '" data-mode="'+k.id+'">'+k.tab+'</button>';
+      }).join("")
+      + '<button class="tab-btn'+(Shell.mode==="mixed"?" active":"")+'" data-mode="mixed">Mixed</button>';
+    document.querySelectorAll("#navTabs .tab-btn").forEach(function(btn){
+      btn.onclick = function(){ Shell.setTab(btn.getAttribute("data-mode")); };
+    });
+  },
+  setTab:function(mode){
+    if(Shell.mode === mode) return;
+    Shell.mode = mode; Shell.recent=[];
+    Shell.paintTabs();
+    Shell.next();
+  }
+};
+
+Shell.paintTabs();
+Shell.watchFit();
+
+/* ================= variables on both sides =================
+   The move that makes this topic its own topic is the first one: a variable
+   term stands on each side, and one of them has to go before anything else can
+   happen. Which one goes is the student's choice, and both choices are honest
+   algebra — they just leave the letter on opposite sides, one of them with a
+   negative number in front of it. So both routes are planned before the first
+   line is drawn and the student's own answer decides which one the page
+   follows.
+
+   The rest is the two-step drill: clear the loose number, then divide.
+
+   Two problems in this topic have no answer to divide out at all. When both
+   sides carry the same number of xs, taking one away takes both, and what is
+   left is a statement about numbers: either false for every x, or true for
+   every x. That case gets its own tab, because reading it correctly is a
+   different skill from solving.                                           */
+Shell.engines["bs"] = (function(){
+const KEY="bs";
+
+/* ============ formatting ============ */
+const MINUS="\u2212", TIMES="\u00d7", DIV="\u00f7";
+function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function dash(s){return String(s).replace(/-/g,MINUS);}
+function parseInt2(raw){
+  if(raw===null||raw===undefined) return null;
+  const s=String(raw).trim().replace(/[\u2212\u2013\u2014]/g,"-").replace(/\s+/g,"");
+  const m=s.match(/^([+-]?)(\d+)$/);
+  if(!m) return null;
+  return (m[1]==="-"?-1:1)*(+m[2]);
+}
+/* a whole term as the student writes it: an optional sign, a number, and the
+   letter if it is a variable term. "+5t", "4t", "t", "-3", "36" all parse.
+   The sign and the letter are theirs to get right, not the page's to supply. */
+function parseTerm(raw,V){
+  if(raw===null||raw===undefined) return null;
+  const s=String(raw).trim().replace(/[\u2212\u2013\u2014]/g,"-").replace(/\s+/g,"").toLowerCase();
+  const m=s.match(new RegExp("^([+-]?)(\\d*)("+V+"?)$"));
+  if(!m) return null;
+  const hasV=m[3]!=="";
+  if(m[2]==="" && !hasV) return null;
+  const n = m[2]==="" ? 1 : +m[2];
+  return {n:(m[1]==="-"?-1:1)*n, v:hasV};
+}
+
+/* ============ problem generation ============
+   Every generator hands back the equation as it is written on the page and
+   nothing else. The solution, the running order and the moves are all worked
+   out afterwards from that display, so a generator can never quietly promise
+   an answer the equation does not actually have. */
+function rint(a,b){return Math.floor(Math.random()*(b-a+1))+a;}
+function pick(a){return a[Math.floor(Math.random()*a.length)];}
+function sgn(p){ return Math.random()<p ? -1 : 1; }
+const VARS=["x","y","n","m","k","t","w","p","r","v","z","c"];
+
+/* an item on a side: a plain term, or a bracket with a multiplier outside it */
+function tm(v,c){ return {v:v, c:c}; }
+function br(m,terms){ return {br:1, m:m, terms:terms}; }
+function isBr(it){ return !!it.br; }
+
+/* a side written out, given what it has to add up to */
+function plainSide(a,b){
+  if(b===0) return [tm(1,a)];
+  /* a line that opens with a negative number reads worse than one that opens
+     with the variable, so the number only leads when it is positive */
+  return (b>0 && Math.random()<0.28) ? [tm(0,b),tm(1,a)] : [tm(1,a),tm(0,b)];
+}
+/* two like terms where one stood before, so there is something to collect */
+function scatter(a,b){
+  if(Math.random()<0.7 || b===0){
+    const a1=rint(1,9)*sgn(0.32), a2=a-a1;
+    if(a2===0 || Math.abs(a2)>12 || Math.abs(a1)>12) return null;
+    if(b===0) return [tm(1,a1),tm(1,a2)];
+    const r=Math.random();
+    if(r<0.40) return [tm(1,a1),tm(0,b),tm(1,a2)];
+    if(r<0.78) return [tm(1,a1),tm(1,a2),tm(0,b)];
+    return b>0 ? [tm(0,b),tm(1,a1),tm(1,a2)] : [tm(1,a1),tm(1,a2),tm(0,b)];
+  }
+  const b1=rint(1,14)*sgn(0.35), b2=b-b1;
+  if(b2===0 || Math.abs(b2)>30) return null;
+  return [tm(1,a),tm(0,b1),tm(0,b2)];
+}
+/* two sides written out exactly alike — worth spotting, because an equation
+   whose sides are the same string of symbols teaches nothing */
+function sameItems(x,y){
+  if(x.length!==y.length) return false;
+  for(let i=0;i<x.length;i++)
+    if(x[i].v!==y[i].v || x[i].c!==y[i].c) return false;
+  return true;
+}
+/* k(px + q), with the number outside always positive: a minus in front of a
+   bracket is its own lesson and does not belong in this one */
+function brSide(){
+  const k=rint(2,6), p=rint(1,4)*sgn(0.18), q=rint(1,9)*sgn(0.42);
+  const inner = (Math.random()<0.2 && q>0) ? [tm(0,q),tm(1,p)] : [tm(1,p),tm(0,q)];
+  return {items:[br(k,inner)], a:k*p, b:k*q};
+}
+
+function genBoth(V){
+  const sol=rint(1,12)*sgn(0.4);
+  const la=rint(2,9)*sgn(0.22), ra=rint(1,9)*sgn(0.3);
+  if(la===ra) return null;
+  const lb = Math.random()<0.2 ? 0 : rint(1,20)*sgn(0.4);
+  const rb = (la-ra)*sol+lb;
+  if(Math.abs(rb)>99) return null;
+  return {V:V, disp:{L:plainSide(la,lb), R:plainSide(ra,rb)}};
+}
+
+function genCollect(V){
+  const sol=rint(1,12)*sgn(0.4);
+  const la=rint(2,9)*sgn(0.22), ra=rint(1,9)*sgn(0.3);
+  if(la===ra) return null;
+  const lb = Math.random()<0.25 ? 0 : rint(1,18)*sgn(0.4);
+  const rb = (la-ra)*sol+lb;
+  if(Math.abs(rb)>99) return null;
+  /* one side scattered, or both — but at least one, or there is nothing to collect */
+  const which = Math.random();
+  const doL = which<0.45 || which>=0.8;
+  const doR = which>=0.45;
+  const L = doL ? scatter(la,lb) : plainSide(la,lb);
+  const R = doR ? scatter(ra,rb) : plainSide(ra,rb);
+  if(!L || !R) return null;
+  return {V:V, disp:{L:L, R:R}};
+}
+
+function genBrackets(V){
+  const one=brSide();
+  const both=Math.random()<0.34;
+  let other;
+  if(both){
+    const two=brSide();
+    if(two.a===one.a) return null;
+    /* two brackets fix the answer between them, so it has to come out whole */
+    if((two.b-one.b)%(one.a-two.a)!==0) return null;
+    const s=(two.b-one.b)/(one.a-two.a);
+    if(s===0 || Math.abs(s)>15) return null;
+    other=two.items;
+  } else {
+    const sol=rint(1,12)*sgn(0.4);
+    const ra=rint(1,9)*sgn(0.3);
+    if(ra===one.a) return null;
+    const rb=(one.a-ra)*sol+one.b;
+    if(Math.abs(rb)>99) return null;
+    other=plainSide(ra,rb);
+  }
+  return Math.random()<0.5 ? {V:V, disp:{L:one.items, R:other}}
+                           : {V:V, disp:{L:other, R:one.items}};
+}
+
+/* --- the two equations that do not have one answer ---
+   Both sides must end up with the same number of xs, or nothing special
+   happens. The sameness is hidden behind a bracket or behind a pair of like
+   terms, so the student has to do real work before the surprise arrives. */
+function genSpecial(V){
+  const same = Math.random()<0.45;            /* true: every number works */
+  const a=rint(2,9)*sgn(0.25);
+  const b=rint(1,18)*sgn(0.4);
+  let d;
+  if(same){ d=b; }
+  else {
+    d=b+rint(1,15)*sgn(0.5);
+    if(d===b) return null;
+  }
+  if(b===0 || d===0) return null;
+
+  const disguise=Math.random();
+  let L,R;
+  if(disguise<0.5){
+    /* a bracket that multiplies out to exactly what stands opposite it */
+    const ks=[];
+    for(let k=2;k<=6;k++) if(a%k===0 && b%k===0) ks.push(k);
+    if(!ks.length) return null;
+    const k=pick(ks);
+    L=[br(k,[tm(1,a/k),tm(0,b/k)])];
+    R=plainSide(a,d);
+  } else {
+    const s=scatter(a,b);
+    if(!s) return null;
+    L=s;
+    /* splitting both sides is the better hiding place: with only one side
+       split, the two matching coefficients sit there in plain sight and the
+       surprise is over before any working is done. Two sides split the same
+       way would give it away just as badly, so that draw is thrown back. */
+    R=null;
+    if(Math.random()<0.62){
+      const t=scatter(a,d);
+      if(t && !sameItems(s,t)) R=t;
+    }
+    if(!R) R=plainSide(a,d);
+  }
+  return Math.random()<0.5 ? {V:V, disp:{L:L, R:R}} : {V:V, disp:{L:R, R:L}};
+}
+
+/* ============ working the equation out from what is written ============ */
+function expandItems(items){
+  const out=[];
+  items.forEach(function(it){
+    if(it.br) it.terms.forEach(function(t){ out.push(tm(t.v, it.m*t.c)); });
+    else out.push(it);
+  });
+  return out;
+}
+function stateOf(terms){
+  let a=0,b=0;
+  terms.forEach(function(t){ if(t.v) a+=t.c; else b+=t.c; });
+  return {a:a,b:b};
+}
+function firstIsVar(terms){ return !!terms[0].v; }
+function needCollect(terms){
+  let v=0,c=0;
+  terms.forEach(function(t){ if(t.v) v++; else c++; });
+  return v>1 || c>1;
+}
+function snap(s){ return {la:s.la, lb:s.lb, ra:s.ra, rb:s.rb}; }
+
+/* ---- a move records the side the cleared term sits on ----
+   That side is where the two terms make zero and the crossing out belongs. The
+   other side is a sum still waiting to be done, and nothing there cancels. */
+function varMove(st,clear){
+  const s=snap(st);
+  const amt = clear==="R" ? s.ra : s.la;
+  const m={kind:"var", side:clear, op:amt>0?"sub":"add", amt:Math.abs(amt), before:snap(s)};
+  if(clear==="R"){ s.la-=s.ra; s.ra=0; m.res=s.la; }
+  else           { s.ra-=s.la; s.la=0; m.res=s.ra; }
+  m.after=snap(s);
+  return {m:m, state:snap(s)};
+}
+/* everything after the variable has been gathered: clear the loose number off
+   whichever side the variable landed on, then divide if a coefficient is left */
+function planRest(st){
+  const s=snap(st), mv=[], varL=(s.la!==0);
+  if(varL && s.ra!==0) return null;
+  if(!varL && s.ra===0) return null;
+  if(varL && s.lb!==0){
+    const m={kind:"const", side:"L", op:s.lb>0?"sub":"add", amt:Math.abs(s.lb), before:snap(s)};
+    s.rb-=s.lb; s.lb=0; m.res=s.rb; m.after=snap(s); mv.push(m);
+  } else if(!varL && s.rb!==0){
+    const m={kind:"const", side:"R", op:s.rb>0?"sub":"add", amt:Math.abs(s.rb), before:snap(s)};
+    s.lb-=s.rb; s.rb=0; m.res=s.lb; m.after=snap(s); mv.push(m);
+  }
+  /* only divide when there is actually a coefficient in the way. A negative one
+     is fair game — dividing by it is the move, and the sign of the answer falls
+     out of the division. */
+  const co = varL ? s.la : s.ra, val = varL ? s.rb : s.lb;
+  if(co!==1){
+    if(val%co!==0) return null;
+    const m={kind:"div", side:varL?"L":"R", a:co, res:val/co, before:snap(s)};
+    if(varL){ s.la=1; s.rb=val/co; } else { s.ra=1; s.lb=val/co; }
+    m.after=snap(s); mv.push(m);
+  }
+  return {moves:mv, end:snap(s)};
+}
+function endsSolved(e,sol){
+  return (e.la===1 && e.lb===0 && e.ra===0 && e.rb===sol)
+      || (e.ra===1 && e.rb===0 && e.la===0 && e.lb===sol);
+}
+
+function finishProblem(p,flavour){
+  if(!p) return null;
+  const eL=expandItems(p.disp.L), eR=expandItems(p.disp.R);
+  p.exp={L:eL, R:eR};
+  p.brL=p.disp.L.some(isBr); p.brR=p.disp.R.some(isBr);
+  p.br=p.brL||p.brR;
+  const sL=stateOf(eL), sR=stateOf(eR);
+  p.st0={la:sL.a, lb:sL.b, ra:sR.a, rb:sR.b};
+  p.lvf=firstIsVar(eL); p.rvf=firstIsVar(eR);
+  p.colL=needCollect(eL); p.colR=needCollect(eR);
+  p.collect=p.colL||p.colR;
+  /* the whole point of the drill: a variable term on each side */
+  if(p.st0.la===0 || p.st0.ra===0) return null;
+  if(Math.abs(p.st0.la)>14 || Math.abs(p.st0.ra)>14) return null;
+  if(Math.abs(p.st0.lb)>120 || Math.abs(p.st0.rb)>120) return null;
+
+  if(p.st0.la===p.st0.ra){
+    if(flavour!=="special") return null;
+    /* taking one variable term off takes both: what is left is only numbers */
+    const amt=p.st0.ra;
+    p.moves=[{kind:"var", side:"R", op:amt>0?"sub":"add", amt:Math.abs(amt),
+              before:snap(p.st0), after:{la:0, lb:p.st0.lb, ra:0, rb:p.st0.rb},
+              res:0, noCompute:true, both:true}];
+    p.routes=null;
+    p.special = (p.st0.lb===p.st0.rb) ? "all" : "none";
+    p.sol=null;
+    p.steps=buildSteps(p);
+    return p;
+  }
+  if(flavour==="special") return null;
+
+  const gap=p.st0.rb-p.st0.lb, den=p.st0.la-p.st0.ra;
+  if(gap%den!==0) return null;
+  const sol=gap/den;
+  if(sol===0 || Math.abs(sol)>20) return null;
+  p.sol=sol; p.special=null;
+
+  const R=varMove(p.st0,"R"), L=varMove(p.st0,"L");
+  const rR=planRest(R.state), rL=planRest(L.state);
+  if(!rR || !endsSolved(rR.end,sol)) return null;
+  const routes={R:[R.m].concat(rR.moves)};
+  if(rL && endsSolved(rL.end,sol)) routes.L=[L.m].concat(rL.moves);
+  p.routes = routes.L ? routes : null;
+  /* the route the hint offers first is the one that leaves a positive number in
+     front of the letter, because that is the habit worth building. The other is
+     still accepted in full: choosing between them is the point of the step. */
+  p.moves = (!routes.L || R.m.res>0) ? routes.R
+          : (L.m.res>0 ? routes.L : routes.R);
+  p.steps=buildSteps(p);
+  return p;
+}
+
+/* the running order for this particular problem; rebuilt if the student's own
+   move sends the working down the other route */
+function buildSteps(p){
+  const steps=[];
+  if(p.br) steps.push("expand");
+  if(p.collect) steps.push("collect");
+  p.moves.forEach(function(m,i){
+    steps.push("pick"+i,"op"+i,"cancel"+i);
+    if(!m.noCompute) steps.push("compute"+i);
+  });
+  if(p.special) steps.push("verdict","wrapup");
+  else steps.push("solved","check");
+  return steps;
+}
+
+function tryGen(fl){
+  const V=pick(VARS);
+  const raw = fl==="collect"  ? genCollect(V)
+            : fl==="brackets" ? genBrackets(V)
+            : fl==="special"  ? genSpecial(V)
+            : genBoth(V);
+  return finishProblem(raw,fl);
+}
+function genProblem(fl){
+  for(let i=0;i<1200;i++){ const q=tryGen(fl||"both"); if(q) return q; }
+  /* 5x + 3 = 2x + 18, in case a run of draws all fall foul of the checks above */
+  return finishProblem({V:"x", disp:{L:[tm(1,5),tm(0,3)], R:[tm(1,2),tm(0,18)]}}, "both");
+}
+
+/* ============ state ============ */
+const S={
+  p:null, fl:"both", si:0, phase:"pick0",
+  expIn:{L:[],R:[]}, colIn:{L:[],R:[]},
+  opIn:"", divIn:"", resIn:"", ansIn:"",
+  pickedOp:null,
+  miss:"", hint:false, clean:true, firstId:null
+};
+const clearTimers=Shell.clearTimers, later=Shell.later;
+
+/* ============ where we are ============ */
+function idxOf(ph){ return S.p.steps.indexOf(ph); }
+function at(ph){ const i=idxOf(ph); return i>=0 && S.si>=i; }
+function past(ph){ const i=idxOf(ph); return i>=0 && S.si>i; }
+function fam(){ return S.phase.replace(/\d+$/,""); }
+function mno(){ const m=S.phase.match(/(\d+)$/); return m ? +m[1] : -1; }
+function curMove(){ const i=mno(); return i>=0 ? S.p.moves[i] : null; }
+
+/* ============ small rendering pieces ============ */
+function boxHTML(id,val,extra){
+  return '<input id="'+id+'" class="box'+(extra||"")+'" value="'+esc(val)
+       + '" autocomplete="off" spellcheck="false" inputmode="text">';
+}
+function dfrac(t,b,cls){
+  return '<span class="dfrac '+(cls||"")+'"><span class="t">'+t+'</span>'
+       + '<span class="bar"></span><span class="b">'+b+'</span></span>';
+}
+/* a coefficient as it is written in front of a letter: 1 disappears, and a
+   lone minus is all that is left of −1 */
+function coefDisp(n){ return n===1 ? "" : n===-1 ? MINUS : dash(String(n)); }
+function termOK(raw,val,isVar){
+  const q=parseTerm(raw,S.p.V);
+  return !!q && q.v===!!isVar && q.n===val;
+}
+/* an operation line is always an addition or a subtraction, so the sign is half
+   of what is being written. It is never printed for the student: they type it,
+   and a term with no sign in front of it is not yet an answer */
+function hasSign(raw){
+  return /^\s*[+\-\u2212\u2013\u2014]/.test(String(raw===null||raw===undefined?"":raw));
+}
+function signedOK(raw,val,isVar){ return hasSign(raw) && termOK(raw,val,isVar); }
+/* How a person actually writes a line: the first term needs a sign only if it
+   is negative, and every term after it needs one either way. Accepting a bare
+   30 in the middle of a line would teach that −3n 30 is a sentence, when what
+   was meant is −3n + 30. So position decides whether the sign is optional. */
+function termAt(raw,val,isVar,i){
+  return (i===0 || hasSign(raw)) && termOK(raw,val,isVar);
+}
+function numAt(raw,val,i){
+  return (i===0 || hasSign(raw)) && parseInt2(raw)===val;
+}
+/* right size, right letter, but written without the sign it needs — worth its
+   own nudge, because "wrong" is the wrong word for it */
+function signGap(raw,val,isVar,i){
+  return i>0 && !hasSign(raw) && termOK(raw,val,isVar);
+}
+function slotIdx(a,b,vf,kind){
+  const parts=stateParts(a,b,vf);
+  for(let i=0;i<parts.length;i++) if(parts[i].k===kind) return i;
+  return 0;
+}
+/* the amount as it is actually written under the line: subtracting 3y is
+   written −3y, and for a variable move that whole term is what the student
+   writes, sign and letter included */
+function opSigned(m){ return m.op==="sub" ? -m.amt : m.amt; }
+function opTermHTML(m){
+  return m.kind==="var" ? (m.amt===1?"":m.amt)+S.p.V : String(m.amt);
+}
+/* with the variable on both sides either term can be the one taken off, and
+   both are honest algebra. The moves for each route are planned up front and
+   the student's own answer decides which route the working follows. */
+function liveMoves(){
+  const i=mno(), p=S.p;
+  if(i<0 || !p.moves[i]) return [];
+  let list=[p.moves[i]];
+  if(i===0 && p.routes && p.routes.L && p.routes.R && !p.routeFixed)
+    list = p.moves===p.routes.L ? [p.routes.L[0], p.routes.R[0]]
+                                : [p.routes.R[0], p.routes.L[0]];
+  if(S.pickedOp){
+    const f=list.filter(function(m){ return S.pickedOp===(m.kind==="div"?"divide":m.op); });
+    if(f.length) list=f;
+  }
+  return list;
+}
+function moveTakes(m,raw){ return signedOK(raw, opSigned(m), m.kind==="var"); }
+function opMatch(){
+  const list=liveMoves();
+  for(let i=0;i<list.length;i++) if(moveTakes(list[i],S.opIn)) return list[i];
+  return null;
+}
+/* switching route swaps in the rest of that route's moves and re-cuts the
+   running order, because the two routes need not take the same number of steps */
+function useRoute(m){
+  const p=S.p;
+  if(!p.routes || mno()!==0) return;
+  const want = m.side==="R" ? p.routes.R : p.routes.L;
+  if(!want || p.moves===want) return;
+  p.moves=want; p.steps=buildSteps(p);
+  const i=idxOf(S.phase); if(i>=0) S.si=i;
+}
+
+/* a line of working: three cells dropped straight into the one grid */
+function rowHTML(l,r,cls){
+  const c=cls?" "+cls:"";
+  return '<div class="side lft'+c+'">'+l+'</div>'
+       + '<div class="eqs'+c+'">=</div>'
+       + '<div class="side rgt'+c+'">'+r+'</div>';
+}
+function ruleRow(){
+  return '<div class="side lft ruled"><div class="rule"></div></div>'
+       + '<div class="eqs ruled"></div>'
+       + '<div class="side rgt ruled"><div class="rule"></div></div>';
+}
+function gapRow(){
+  return '<div class="gapc"></div><div class="gapc"></div><div class="gapc"></div>';
+}
+
+/* the first term shows a sign only when it is negative; the rest always show one */
+function joinParts(parts){
+  return parts.map(function(pt,i){
+    if(pt.raw) return pt.h;
+    const sign = i===0 ? (pt.s<0?'<span class="sgn">'+MINUS+'</span>':"")
+                       : '<span class="sgn">'+(pt.s<0?MINUS:"+")+'</span>';
+    return sign+pt.h;
+  }).join("");
+}
+/* the size of a term as written; the sign is left to the line that holds it.
+   inner, when given, is what stands in place of the letter — the check line
+   drops the answer in there */
+function termMag(t,inner){
+  const m=Math.abs(t.c);
+  if(t.v) return (m===1?"":m)+(inner||S.p.V);
+  return String(m);
+}
+/* one side as it is written, brackets and all. o marks a term that has just
+   been cleared, so it can be struck through where it stands */
+function itemsHTML(items,inner,o,which){
+  return joinParts(items.map(function(it){
+    if(it.br)
+      return {s:1, h:'<span class="brk">'+it.m+'<span class="paren tall">(</span>'
+                    + itemsHTML(it.terms,inner)+'<span class="paren tall">)</span></span>'};
+    let h=termMag(it,inner);
+    if(o && o.cls && o.kind===(it.v?"v":"c") && (!o.side||o.side===which))
+      h='<span class="'+o.cls+'">'+h+'</span>';
+    return {s:it.c<0?-1:1, h:h};
+  }));
+}
+
+/* ---- line 1: the problem as it was set ---- */
+function origRow(o){
+  return rowHTML(itemsHTML(S.p.disp.L,null,o,"L"), itemsHTML(S.p.disp.R,null,o,"R"));
+}
+
+/* ---- the brackets multiplied out ----
+   The number outside hits every term inside. The student writes each result in
+   full, so the sign of the second one is theirs to work out. */
+function expBr(which){ return which==="L" ? S.p.brL : S.p.brR; }
+function expOK(which,i){
+  const t=S.p.exp[which][i];
+  return termAt(S.expIn[which][i], t.c, t.v, i);
+}
+function expandRow(o){
+  const live=(S.phase==="expand");
+  const side=function(which){
+    if(live && expBr(which)){
+      return S.p.exp[which].map(function(t,i){
+        return (i===0 ? "" : '<span class="gapx"></span>')
+             + boxHTML("e"+which+i,S.expIn[which][i]||"",
+                       " term"+(expOK(which,i)?" ok":""));
+      }).join("");
+    }
+    return itemsHTML(S.p.exp[which],null,o,which);
+  };
+  return rowHTML(side("L"), side("R"), live?"new":"");
+}
+function expandAllDone(){
+  return ["L","R"].every(function(w){
+    return !expBr(w) || S.p.exp[w].every(function(t,i){ return expOK(w,i); });
+  });
+}
+function firstEmptyExpand(){
+  const ws=["L","R"];
+  for(let j=0;j<2;j++){
+    const w=ws[j];
+    if(!expBr(w)) continue;
+    for(let i=0;i<S.p.exp[w].length;i++) if(!expOK(w,i)) return "e"+w+i;
+  }
+  return null;
+}
+
+/* ---- like terms gathered ----
+   Only the sides that actually have something to gather get boxes; a side with
+   nothing to do comes straight down, which is itself worth seeing. */
+function colSlots(which){
+  const st=S.p.st0;
+  return which==="L" ? stateParts(st.la,st.lb,S.p.lvf)
+                     : stateParts(st.ra,st.rb,S.p.rvf);
+}
+function colNeeds(which){ return which==="L" ? S.p.colL : S.p.colR; }
+function colOK(which,i){
+  const pt=colSlots(which)[i];
+  if(!pt) return false;
+  return termAt(S.colIn[which][i], pt.s*pt.m, pt.k==="v", i);
+}
+function collectRow(o){
+  const live=(S.phase==="collect"), st=S.p.st0;
+  const side=function(which){
+    if(live && colNeeds(which)){
+      return colSlots(which).map(function(pt,i){
+        return (i===0 ? "" : '<span class="gapx"></span>')
+             + boxHTML("c"+which+i,S.colIn[which][i]||"",
+                       " term"+(colOK(which,i)?" ok":""));
+      }).join("");
+    }
+    return which==="L" ? stateSide(st.la,st.lb,S.p.lvf,"L",o)
+                       : stateSide(st.ra,st.rb,S.p.rvf,"R",o);
+  };
+  return rowHTML(side("L"), side("R"), live?"new":"");
+}
+function collectAllDone(){
+  return ["L","R"].every(function(w){
+    return !colNeeds(w) || colSlots(w).every(function(_,i){ return colOK(w,i); });
+  });
+}
+function firstEmptyCollect(){
+  const ws=["L","R"];
+  for(let j=0;j<2;j++){
+    const w=ws[j];
+    if(!colNeeds(w)) continue;
+    const n=colSlots(w).length;
+    for(let i=0;i<n;i++) if(!colOK(w,i)) return "c"+w+i;
+  }
+  return null;
+}
+
+/* ---- state lines: one variable term and one number a side ---- */
+function stateParts(a,b,vf){
+  const parts=[];
+  if(a!==0) parts.push({k:"v", s:a<0?-1:1, m:Math.abs(a)});
+  if(b!==0 || a===0) parts.push({k:"c", s:b<0?-1:1, m:Math.abs(b)});
+  if(!vf) parts.reverse();
+  return parts;
+}
+function plain(pt){ return pt.k==="v" ? (pt.m===1?"":pt.m)+S.p.V : String(pt.m); }
+function stateSide(a,b,vf,which,o){
+  return joinParts(stateParts(a,b,vf).map(function(pt){
+    const hit = o && o.kind===pt.k && (!o.side || o.side===which);
+    /* a slot holding a box prints no sign: the student types the sign as part
+       of the number, and noVar means the letter is theirs to write too */
+    if(hit && o.box)
+      return {raw:true, h:boxHTML(o.box.id,o.box.val,o.box.extra||"")
+                        +((pt.k==="v" && !o.box.noVar)?S.p.V:"")};
+    let h=plain(pt);
+    if(hit && o.cls) h='<span class="'+o.cls+'">'+h+'</span>';
+    return {s:pt.s, h:h};
+  }));
+}
+function stateRow(st,oL,oR,cls){
+  return rowHTML(stateSide(st.la,st.lb,S.p.lvf,"L",oL),
+                 stateSide(st.ra,st.rb,S.p.rvf,"R",oR), cls);
+}
+/* the operation line: the amount sits in the column of the term it cancels and
+   everything else on that line holds its place without being shown */
+function opLine(a,b,vf,slot,html){
+  let placed=false;
+  return joinParts(stateParts(a,b,vf).map(function(pt,i){
+    if(pt.k===slot && !placed){
+      placed=true;
+      return {raw:true, h:'<span class="blue">'+html+'</span>'};
+    }
+    const sign = i===0 ? (pt.s<0?MINUS:"") : (pt.s<0?MINUS:"+");
+    return {raw:true, h:'<span class="hide"><span class="sgn">'+sign+'</span>'+plain(pt)+'</span>'};
+  }));
+}
+function resSlot(m){
+  const os = m.side==="L" ? "R" : "L", st=m.after;
+  return slotIdx(os==="L"?st.la:st.ra, os==="L"?st.lb:st.rb,
+                 os==="L"?S.p.lvf:S.p.rvf, m.kind==="var"?"v":"c");
+}
+function resOK(m){
+  return m.kind==="var" ? termAt(S.resIn,m.res,true,resSlot(m))
+                        : numAt(S.resIn,m.res,resSlot(m));
+}
+
+/* ============ the working, built one line at a time ============ */
+function buildRows(){
+  const p=S.p, rows=[];
+  let lastIdx=-1, lastFn=null;
+  const pushEq=function(fn,o){ lastFn=fn; lastIdx=rows.length; rows.push(fn(o||null)); };
+  const remark=function(o){ if(lastFn) rows[lastIdx]=lastFn(o); };
+
+  pushEq(origRow);
+  if(p.br && at("expand")) pushEq(expandRow);
+  if(p.collect && at("collect")) pushEq(collectRow);
+
+  p.moves.forEach(function(m,i){
+    /* the side the cleared term sits on: normally the only side where anything
+       makes zero. When both sides carry the same term, both do */
+    const cs = m.side, os = (cs==="L" ? "R" : "L");
+
+    if(m.kind==="div"){
+      if(at("op"+i)){
+        const live=S.phase==="op"+i;
+        const ok=parseInt2(S.divIn)===m.a;
+        const cls = S.phase==="cancel"+i ? "cancelling" : (past("cancel"+i)?"struck":"");
+        const wrap=function(h){ return cls ? '<span class="'+cls+'">'+h+'</span>' : h; };
+        /* the coefficient and the divisor cancel on the variable side only; the
+           other side is a division still waiting to be done, so it stands */
+        const varL = (cs==="L");
+        const dvBox=function(id){ return boxHTML(id,S.divIn," den"+(ok?" ok":"")); };
+        const denV = live ? dvBox(varL?"dA":"dB") : wrap(dash(String(m.a)));
+        const denN = live ? dvBox(varL?"dB":"dA") : dash(String(m.a));
+        const numV = wrap(coefDisp(m.a))+p.V;
+        const numN = dash(String(varL ? m.before.rb : m.before.lb));
+        rows[lastIdx]=rowHTML(dfrac(varL?numV:numN, varL?denV:denN, "grow"),
+                              dfrac(varL?numN:numV, varL?denN:denV, "grow"), "divline");
+      }
+      if(at("compute"+i)){
+        rows.push(gapRow());
+        const live=S.phase==="compute"+i;
+        const ans=live ? boxHTML("ans",S.ansIn," wide") : dash(String(m.res));
+        const cls=live?"new":(at("solved")?"done":"");
+        rows.push(cs==="L" ? rowHTML(p.V, ans, cls) : rowHTML(ans, p.V, cls));
+      }
+      return;
+    }
+
+    /* an add or subtract move, written under both sides */
+    if(at("cancel"+i)){
+      const cls = S.phase==="cancel"+i ? "cancelling" : "struck";
+      /* on a no-solution or every-number equation the same term goes from both
+         sides at once, so no side is named and both are struck */
+      remark({kind:(m.kind==="var"?"v":"c"), side:(m.both?null:cs), cls:cls});
+    }
+    if(at("op"+i)){
+      const live=S.phase==="op"+i;
+      const ok=!!opMatch();
+      const g='<span class="sgn">'+(m.op==="sub"?MINUS:"+")+'</span>';
+      const cCls = S.phase==="cancel"+i ? "cancelling" : (past("cancel"+i)?"struck":"");
+      /* nothing is printed in front of the box on either kind of move. An
+         operation line is an adding or a taking away, and which of the two it
+         is belongs in what the student writes — as does the letter */
+      const body=function(id,cancels){
+        if(live) return boxHTML(id,S.opIn," term"+(ok?" ok":""));
+        const h=g+'<span>'+opTermHTML(m)+'</span>';
+        return (cancels && cCls) ? '<span class="'+cCls+'">'+h+'</span>' : h;
+      };
+      const slot=m.kind==="var"?"v":"c", b=m.before;
+      rows.push(rowHTML(opLine(b.la,b.lb,p.lvf,slot,body("oA",m.both||cs==="L")),
+                        opLine(b.ra,b.rb,p.rvf,slot,body("oB",m.both||cs==="R")), live?"new":""));
+      rows.push(ruleRow());
+    }
+    /* the special case has nothing to compute: the numbers on each side were
+       never touched, so the line below the rule is simply what is left */
+    if(m.noCompute){
+      /* the line is left in plain ink once it is read: green here would have
+         the page nodding along to a statement that may well be false */
+      if(at("verdict")) pushEq(function(o){
+        return stateRow(m.after, o, o, at("wrapup")?"":"new");
+      });
+      return;
+    }
+    if(at("compute"+i)){
+      const live=S.phase==="compute"+i;
+      const isVar=(m.kind==="var");
+      const rok=resOK(m);
+      const bx={id:"rv", val:S.resIn, noVar:isVar,
+                extra:(isVar?" term":" mini")+(rok?" ok":"")};
+      const last=(i===p.moves.length-1);
+      const slot=isVar?"v":"c";
+      const oL=(live && os==="L") ? {kind:slot, box:bx} : null;
+      const oR=(live && os==="R") ? {kind:slot, box:bx} : null;
+      pushEq(function(o){
+        return stateRow(m.after,
+          oL || (o && (!o.side||o.side==="L") ? o : null),
+          oR || (o && (!o.side||o.side==="R") ? o : null),
+          live ? "new" : (last && at("solved") ? "done" : ""));
+      });
+    }
+  });
+  return rows;
+}
+
+function renderEquation(){
+  document.getElementById("eq").innerHTML = buildRows().join("");
+}
+
+/* ============ the panel under the working ============ */
+function evalItems(items,x){
+  let s=0;
+  items.forEach(function(it){
+    if(it.br){
+      let t=0;
+      it.terms.forEach(function(q){ t+=q.c*(q.v?x:1); });
+      s+=it.m*t;
+    } else s+=it.c*(it.v?x:1);
+  });
+  return s;
+}
+function checkLineHTML(){
+  const p=S.p;
+  const inner='(<span class="green">'+dash(String(p.sol))+'</span>)';
+  const eq=' <span class="eqs" style="display:inline">=</span> ';
+  return '<div class="checkline"><div class="orig">'
+    + itemsHTML(p.disp.L)+eq+itemsHTML(p.disp.R)+'</div><div class="sub">'
+    + itemsHTML(p.disp.L,inner)+eq+itemsHTML(p.disp.R,inner)
+    + ' <span class="green">&#10003;</span></div></div>';
+}
+/* two numbers tried out, so the verdict is something seen rather than asserted */
+function demoHTML(){
+  const p=S.p, all=(p.special==="all");
+  /* a small number and a much bigger one: on a no-solution equation the two
+     sides are the same distance apart in both rows, which is the whole reason
+     they never meet */
+  const chosen=[1,10];
+  const rw=function(x){
+    const l=evalItems(p.disp.L,x), r=evalItems(p.disp.R,x);
+    const same=(l===r);
+    return '<div class="rw"><span class="v">'+p.V+' = '+dash(String(x))+'</span>'
+      + '<span class="l">'+dash(String(l))+'</span>'
+      + '<span class="s">'+(same?"=":"\u2260")+'</span>'
+      + '<span class="r">'+dash(String(r))+'</span>'
+      + '<span class="m '+(same?"green":"rose")+'">'+(same?"&#10003;":"&#10007;")+'</span></div>';
+  };
+  return '<div class="demo"><div class="hd">Try a number</div>'
+    + chosen.map(rw).join("")
+    + '<div class="hd" style="margin-top:6px;">'
+    + (all ? "true whatever you put in" : "and it never closes")+'</div></div>';
+}
+function verdictHTML(){
+  return '<div class="ops"><button class="op choice" data-v="none">No solution</button>'
+    + '<button class="op choice" data-v="all">Every number<br>works</button>'
+    + '<button class="op choice" data-v="zero">'+S.p.V+' = 0</button></div>';
+}
+function renderPanel(){
+  const el=document.getElementById("panel");
+  if(fam()==="pick"){ el.innerHTML=Shell.opsHTML(); return; }
+  if(S.phase==="verdict"){ el.innerHTML=verdictHTML(); return; }
+  if(S.phase==="wrapup"){ el.innerHTML=demoHTML(); return; }
+  if(S.phase==="check"){ el.innerHTML=checkLineHTML(); return; }
+  el.innerHTML="";
+}
+
+/* ============ the prompt ============ */
+/* a bracket and a collect each add a step at the front, so everything after
+   them shifts along rather than two steps sharing a number */
+function tagBase(){
+  if(!S.p) return 0;
+  return (S.p.br?1:0) + (S.p.collect?1:0);
+}
+function tagN(no,txt){
+  return '<div class="tagline"><span class="tag">Step '+no+' &middot; '+txt+'</span></div>';
+}
+function tagMove(i,txt){ return tagN(tagBase()+i+1,txt); }
+function moveTag(m,i){
+  return tagMove(i, m.kind==="var" ? "Get the "+S.p.V+"s together"
+                  : m.kind==="div" ? "Divide"
+                  : "Clear the number");
+}
+function brInfo(){
+  const p=S.p, w=p.brL?"L":"R";
+  const it=p.disp[w].filter(isBr)[0];
+  return {k:it.m, terms:it.terms, side:w};
+}
+function listBoth(){
+  const p=S.p;
+  return (p.brL && p.brR) ? "both brackets" : "the bracket";
+}
+/* which route keeps a positive number in front of the letter */
+function pickHint(m){
+  const p=S.p, V=p.V, opts=liveMoves();
+  if(m.kind==="div")
+    return V+' is multiplied by '+dash(String(m.a))
+      + '. Division undoes multiplication &mdash; press '+DIV+'.';
+  if(m.kind==="var"){
+    if(p.special)
+      return 'Both sides carry '+opTermHTML(m)+'. Take it off both &mdash; press '
+        + (m.op==="sub"?MINUS:"+")+' &mdash; and see what is left.';
+    if(opts.length>1){
+      const a=opts[0], b=opts[1];
+      const pos = a.res>0 ? a : b;
+      return 'Either '+V+' term can be the one you clear. Take '+a.amt+V+' off both sides '
+        + '(press '+(a.op==="sub"?MINUS:"+")+'), or '+b.amt+V+' instead (press '
+        + (b.op==="sub"?MINUS:"+")+'). Both are honest algebra. Clearing the '
+        + '<em>smaller</em> one &mdash; '+pos.amt+V+' &mdash; leaves '+dash(String(pos.res))+V
+        + ', with nothing negative in front of the letter.';
+    }
+    return 'There is still a '+V+' term on the other side. Take '
+      + m.amt+V+' off both sides &mdash; press '+(m.op==="sub"?MINUS:"+")+'.';
+  }
+  return 'The loose '+m.amt+' is '+(m.op==="sub"?"added":"subtracted")
+    + ' on that side. Undo it &mdash; press '+(m.op==="sub"?MINUS:"+")+'.';
+}
+
+function renderPrompt(){
+  const el=document.getElementById("promptbar"), p=S.p, V=p.V;
+  const hintBtn='<button class="link" id="hintBtn">'+(S.hint?"Hide hint":"Hint")+'</button>';
+  const ph=S.phase, f=fam();
+  let h="";
+
+  if(ph==="expand"){
+    const b=brInfo();
+    h='<div class="prompt">'+tagN(1,"Multiply out")
+      + '<span>The number outside multiplies <strong>every</strong> term inside. '
+      + 'Write out '+listBoth()+' in full, with a sign in front of each term after '
+      + 'the first.</span>'+hintBtn;
+    if(S.hint){
+      const t0=b.terms[0], t1=b.terms[1];
+      h+='<div class="hintline">'+b.k+' '+TIMES+' '+dash(String(t0.c))+(t0.v?V:"")+' = '
+        + dash(String(b.k*t0.c))+(t0.v?V:"")+', and '+b.k+' '+TIMES+' '+dash(String(t1.c))
+        + (t1.v?V:"")+' = '+dash(String(b.k*t1.c))+(t1.v?V:"")+'. Reaching only the first term '
+        + 'is the commonest slip in this topic &mdash; the bracket is then half open.</div>';
+    }
+    h+='</div>';
+  }
+  else if(ph==="collect"){
+    const sides = (p.colL&&p.colR) ? "Each side has" : "One side has";
+    h='<div class="prompt">'+tagN((p.br?1:0)+1,"Collect like terms")
+      + '<span>'+sides+' like terms sitting apart. Gather each side into one '+V
+      + ' term and one number, <strong>before</strong> anything crosses the equals sign.</span>'+hintBtn;
+    if(S.hint) h+='<div class="hintline">Tidying up a side is free &mdash; nothing crosses over, '
+      + 'so nothing has to be done to the other side. Add the coefficients and keep the '+V
+      + ' on the end; the numbers gather separately. A side with nothing to gather comes '
+      + 'straight down unchanged.</div>';
+    h+='</div>';
+  }
+  else if(f==="pick"){
+    const m=curMove(), i=mno();
+    h='<div class="prompt">'+moveTag(m,i)
+      + '<span>'+(m.kind==="div"
+          ? V+' is nearly free. What do you do to both sides?'
+          : m.kind==="var"
+            ? (p.special
+                ? 'The same number of '+V+'s stands on each side. What do you do to both?'
+                : 'There is a '+V+' on <strong>both</strong> sides, and only one side can keep it. '
+                  + 'What do you do to both sides?')
+            : 'The '+V+'s are together now. What is still standing in the way?')
+      + '</span>'+hintBtn;
+    if(S.hint) h+='<div class="hintline">'+pickHint(m)+'</div>';
+    h+='</div>';
+  }
+  else if(f==="op"){
+    const m=curMove();
+    if(m.kind==="div"){
+      h='<div class="prompt"><span>Divide both sides by the number multiplying '+V+'.</span>'+hintBtn;
+      if(S.hint) h+='<div class="hintline">Write '+dash(String(m.a))+' under each side'
+        + (m.a<0?' &mdash; the minus is part of it.':'.')+'</div>';
+    } else if(m.kind==="var"){
+      const opts=liveMoves();
+      const nm=function(x){ return (opSigned(x)<0?MINUS:"")+(x.amt===1?"":x.amt)+V; };
+      h='<div class="prompt"><span>Write what you do to both sides <strong>in full</strong> '
+        + '&mdash; sign, number and '+V+'.</span>'+hintBtn;
+      if(S.hint) h+='<div class="hintline">'+(opts.length>1
+        ? nm(opts[0])+' or '+nm(opts[1])+' &mdash; either one clears a '+V
+          + ' term. Whichever you write, the '+V+' gathers on the side away from it.'
+        : 'It is '+nm(m)+' &mdash; exactly the term standing in the way, with the sign '
+          + 'that cancels it.')+'</div>';
+    } else {
+      h='<div class="prompt"><span>Write what you do to both sides, '
+        + '<strong>sign included</strong>.</span>'+hintBtn;
+      if(S.hint) h+='<div class="hintline">'+dash(String(opSigned(m)))
+        + ' &mdash; exactly what cancels the number in the way. The '
+        + (m.op==="sub"?MINUS:"+")+' is part of it.</div>';
+    }
+    h+='</div>';
+  }
+  else if(f==="cancel"){
+    const m=curMove(), tl=m.kind==="var"?V:"";
+    h='<div class="prompt"><span>'+(m.kind==="div"
+        ? dash(String(m.a))+' over '+dash(String(m.a))+' makes 1, so '+V+' stands on its own.'
+        : m.both
+          ? m.amt+tl+' and '+MINUS+m.amt+tl+' make zero on <strong>both</strong> sides at once '
+            + '&mdash; the same number of '+V+'s stood on each. Every '+V+' has gone.'
+          : m.amt+tl+' and '+MINUS+m.amt+tl+' make zero on the '+(m.side==="L"?"left":"right")
+            + ', so they cancel. Nothing cancels on the other side &mdash; there it is a sum '
+            + 'still to be done.')+'</span></div>';
+  }
+  else if(f==="compute"){
+    const m=curMove(), keep=(m.side==="L"?"r":"l");
+    if(m.kind==="div"){
+      const num=m.before[keep+"b"];
+      h='<div class="prompt"><span>Finish it:</span><span class="math blue">'
+        + dash(String(num))+' '+DIV+' '+dash(String(m.a))+'</span>'+hintBtn;
+      if(S.hint) h+='<div class="hintline">How many '+Math.abs(m.a)+'s fit into '
+        + Math.abs(num)+'? '+((num<0)!==(m.a<0)
+          ? 'One of them is negative and the other is not, so the answer is negative.'
+          : (m.a<0 ? 'Both are negative, so the answer is positive.'
+                   : 'Both are positive, so the answer is positive.'))+'</div>';
+    } else if(m.kind==="var"){
+      h='<div class="prompt"><span>Gather the '+V+' terms:</span><span class="math blue">'
+        + dash(String(m.before[keep+"a"]))+V+' '+(m.op==="sub"?MINUS:"+")+' '+m.amt+V+'</span>'
+        + hintBtn;
+      if(S.hint) h+='<div class="hintline">Only the coefficients change &mdash; '
+        + V+' stays '+V+'. Write the whole term: sign, number and '+V+'.</div>';
+    } else {
+      h='<div class="prompt"><span>Finish the other side:</span><span class="math blue">'
+        + dash(String(m.before[keep+"b"]))+' '+(m.op==="sub"?MINUS:"+")+' '+m.amt+'</span>'+hintBtn;
+      if(S.hint) h+='<div class="hintline">'+(m.op==="sub"
+        ? 'Taking '+m.amt+' away moves down the number line.'
+        : 'Adding '+m.amt+' moves up the number line.')+'</div>';
+    }
+    h+='</div>';
+  }
+  else if(ph==="verdict"){
+    const st=p.moves[0].after;
+    const line=dash(String(st.lb))+' = '+dash(String(st.rb));
+    h='<div class="prompt">'+tagMove(1,"Read what is left")
+      + '<span>Every '+V+' has gone, and no '+V+' is coming back. What is left is</span>'
+      + '<span class="math blue">'+line+'</span>'
+      + '<span>&mdash; so which is it?</span>'+hintBtn;
+    if(S.hint) h+='<div class="hintline">There is no '+V+' left to solve for, so the question '
+      + 'is no longer "what is '+V+'" but "is that statement true?" If it is false, nothing you '
+      + 'put in for '+V+' can rescue it. If it is true, nothing you put in can spoil it.</div>';
+    h+='</div>';
+  }
+  else if(ph==="wrapup"){
+    const st=p.moves[0].after, all=(p.special==="all");
+    const gap=Math.abs(st.rb-st.lb);
+    h='<div class="row-between"><div class="prompt"><span class="'+(all?"green":"rose")+'"><strong>'
+      + (all ? 'Every number works.' : 'No solution.')+'</strong></span><span>'
+      + (all
+          ? dash(String(st.lb))+' = '+dash(String(st.rb))+' is true whatever '+V+' is. The two '
+            + 'sides were never two expressions &mdash; they were one, written two ways.'
+          : dash(String(st.lb))+' = '+dash(String(st.rb))+' is false whatever '+V+' is. The sides '
+            + 'climb at exactly the same rate, so they stay '+gap+' apart for ever and never meet.')
+      + '</span></div><button class="next" id="nextBtn">Next problem &rarr;</button></div>';
+  }
+  else if(ph==="solved"){
+    h='<div class="prompt"><span class="green"><strong>That\'s '+V+'. Now check it.</strong></span></div>';
+  }
+  else if(ph==="check"){
+    h='<div class="row-between"><div class="prompt"><span>Put</span><span class="math">'
+      + dash(String(p.sol))+'</span><span>back in for '+V+' and both sides match.</span></div>'
+      + '<button class="next" id="nextBtn">Next problem &rarr;</button></div>';
+  }
+  if(S.miss) h+='<div class="missline">'+S.miss+'</div>';
+  if(ph!=="check" && ph!=="wrapup")
+    h+='<div class="skipwrap"><button class="link skip" id="skipBtn">Skip</button></div>';
+  el.innerHTML=h;
+}
+
+/* ---- one size, worked out before the first line is drawn ----
+   Height no longer enters into it: the page scrolls, so a tall problem is a
+   scroll rather than a reason to shrink the writing. Only width is worth
+   guarding, because sideways scrolling to read one equation is miserable. The
+   widest the working ever gets is while the boxes are open, so those phases are
+   the ones measured, and nothing is resized once a problem has started. */
+function lockScale(){
+  const room=Shell.room();
+  if(!room.w){ Shell.scale=1; return; }
+  const saveMv=S.p.moves, saveSt=S.p.steps;
+  const saveSi=S.si, savePh=S.phase, saveMiss=S.miss;
+  let raw=1;
+  /* both routes are measured, so the size is settled before the student has
+     chosen one and picking either never resizes the writing underfoot */
+  const routes = S.p.routes ? [S.p.routes.R, S.p.routes.L] : [S.p.moves];
+  routes.forEach(function(mv){
+    S.p.moves=mv; S.p.steps=buildSteps(S.p);
+    const wide=["expand","collect","verdict","wrapup","check"];
+    mv.forEach(function(m,i){ wide.push("op"+i,"compute"+i); });
+    wide.forEach(function(ph){
+      const i=S.p.steps.indexOf(ph);
+      if(i<0) return;
+      S.si=i; S.phase=ph; S.miss="";
+      const extra = ph==="check" ? checkLineHTML()
+                  : ph==="wrapup" ? demoHTML()
+                  : ph==="verdict" ? verdictHTML() : "";
+      const m=Shell.ghost('<div class="stage"><div class="eq">'+buildRows().join("")
+        + '</div><div>'+extra+'</div></div>');
+      if(m.length && m[0].w) raw=Math.min(raw, room.w/(m[0].w*1.04));
+    });
+  });
+  S.p.moves=saveMv; S.p.steps=saveSt;
+  S.si=saveSi; S.phase=savePh; S.miss=saveMiss;
+  Shell.scale=Math.max(raw,0.5);
+}
+
+/* a new line can be added below the bottom of the window now that the page
+   scrolls, so the page follows the working down rather than leaving the student
+   to notice that something appeared out of sight */
+function keepInView(){
+  const stage=document.getElementById("stage");
+  if(!stage || !window.innerHeight || !window.scrollTo) return;
+  const r=stage.getBoundingClientRect();
+  if(!r || typeof r.bottom!=="number") return;
+  const over=r.bottom-window.innerHeight+28;
+  if(over>2) window.scrollTo({top:(window.scrollY||0)+over, behavior:"smooth"});
+}
+function render(){
+  Shell.head(Shell.active); renderEquation(); renderPanel(); renderPrompt(); attach();
+  Shell.applyScale(); focusFirst();
+  later(90,keepInView);
+}
+function focusFirst(){
+  later(60,function(){
+    const el=S.firstId && document.getElementById(S.firstId);
+    if(el) el.focus();
+  });
+}
+
+/* ============ flow ============ */
+function setPhase(ph){
+  clearTimers();
+  const i=idxOf(ph);
+  if(i<0) return;
+  S.si=i; S.phase=ph; S.miss="";
+  if(/^compute\d+$/.test(ph)){ S.resIn=""; S.ansIn=""; }
+  S.firstId = ph==="expand" ? firstEmptyExpand()
+            : ph==="collect" ? firstEmptyCollect()
+            : /^op\d+$/.test(ph) ? (S.p.moves[mno()].kind==="div" ? "dA" : "oA")
+            : /^compute\d+$/.test(ph) ? (S.p.moves[mno()].kind==="div" ? "ans" : "rv")
+            : null;
+  render();
+  if(/^cancel\d+$/.test(ph)){
+    const n=mno(), m=S.p.moves[n];
+    later(1700,function(){
+      if(m.noCompute) setPhase("verdict"); else setPhase("compute"+n);
+    });
+  }
+  if(ph==="solved") later(850,function(){ setPhase("check"); });
+}
+function advance(){ setPhase(S.p.steps[S.si+1]); }
+function finish(){ Shell.solved(S.clean); setPhase("solved"); }
+function flagMiss(msg){
+  if(!msg) return;
+  S.clean=false; S.miss=msg; renderPrompt(); attach();
+  later(3400,function(){ S.miss=""; renderPrompt(); attach(); });
+}
+/* a term of the right size written without the sign its position needs is a
+   different mistake from a wrong answer, and saying so is what teaches the rule */
+function signNote(){
+  return "That is the right size \u2014 but it is not the first term on that line, so it "
+    + "needs its sign in front: write +30 rather than 30, or the term before it runs "
+    + "straight into it.";
+}
+function missMessage(){
+  const ph=S.phase, f=fam(), p=S.p;
+  if(ph==="expand"){
+    const ws=["L","R"];
+    for(let j=0;j<2;j++){
+      const w=ws[j];
+      if(!expBr(w)) continue;
+      for(let i=0;i<p.exp[w].length;i++)
+        if(signGap(S.expIn[w][i],p.exp[w][i].c,p.exp[w][i].v,i)) return signNote();
+    }
+    return "Every term inside the bracket gets multiplied by the number outside \u2014 "
+      + "and the sign in front of each one carries through.";
+  }
+  if(ph==="collect"){
+    const ws=["L","R"];
+    for(let j=0;j<2;j++){
+      const w=ws[j];
+      if(!colNeeds(w)) continue;
+      const parts=colSlots(w);
+      for(let i=0;i<parts.length;i++)
+        if(signGap(S.colIn[w][i],parts[i].s*parts[i].m,parts[i].k==="v",i)) return signNote();
+    }
+    return "Add the like terms on that side only \u2014 the " + p.V + " terms together, the "
+      + "numbers together \u2014 and keep the " + p.V + " on the end of the one that has it.";
+  }
+  if(f==="op"){
+    const m=curMove();
+    if(m && m.kind==="div") return "Not quite \u2014 write the number multiplying " + p.V
+      + ", sign and all.";
+    if(!hasSign(S.opIn)) return "Start with the sign: + if you are adding it to both sides, "
+      + "\u2212 if you are taking it away. Without one it is only half the move.";
+    if(m && m.kind==="var") return "Write the whole term \u2014 the sign, the number and the "
+      + p.V + ".";
+    return "Not that amount \u2014 check what is standing in the way.";
+  }
+  if(f==="compute"){
+    const m=curMove();
+    if(m && m.kind!=="div" && signGap(S.resIn,m.res,m.kind==="var",resSlot(m))) return signNote();
+    if(m && m.kind==="var") return "Write the whole term \u2014 the sign, the number and the "
+      + p.V + ". Add the two coefficients and keep the " + p.V + " on the end.";
+    return "Not quite \u2014 check the size and the sign, then try again.";
+  }
+  return "";
+}
+function nextProblem(){ Shell.next(); }
+function begin(fl){
+  clearTimers();
+  S.fl=fl||"both";
+  S.p=genProblem(S.fl);
+  S.si=0; S.phase=S.p.steps[0];
+  S.opIn=""; S.divIn=""; S.resIn=""; S.ansIn="";
+  S.pickedOp=null; S.p.routeFixed=false;
+  S.expIn={L:S.p.exp.L.map(function(){return "";}), R:S.p.exp.R.map(function(){return "";})};
+  S.colIn={L:colSlots("L").map(function(){return "";}),
+           R:colSlots("R").map(function(){return "";})};
+  S.hint=false; S.clean=true; S.miss="";
+  S.firstId = S.p.br ? firstEmptyExpand() : (S.p.collect ? firstEmptyCollect() : null);
+  lockScale();
+  render();
+}
+Shell.onResize=function(){
+  if(Shell.activeEng!==KEY || !S.p) return;
+  lockScale(); Shell.applyScale();
+};
+
+/* ============ input handling ============ */
+function attach(){
+  const hb=document.getElementById("hintBtn");
+  if(hb) hb.onclick=function(){ S.hint=!S.hint; renderPrompt(); attach(); };
+  const sb=document.getElementById("skipBtn"); if(sb) sb.onclick=nextProblem;
+  const nb=document.getElementById("nextBtn"); if(nb) nb.onclick=nextProblem;
+  Shell.bindOps(chooseOp);
+  document.querySelectorAll(".op.choice").forEach(function(b){
+    b.onclick=function(){ chooseVerdict(b.getAttribute("data-v"), b); };
+  });
+
+  bindGroup("e",S.p.exp,onExpand);
+  ["L","R"].forEach(function(w){
+    const n=colSlots(w).length;
+    for(let i=0;i<n;i++) bind("c"+w+i,onCollect);
+  });
+  bind("oA",onOp); bind("oB",onOp);
+  bind("dA",onDiv); bind("dB",onDiv);
+  bind("rv",onRes); bind("ans",onAns);
+}
+function bindGroup(prefix,src,handler){
+  ["L","R"].forEach(function(w){
+    for(let i=0;i<src[w].length;i++) bind(prefix+w+i,handler);
+  });
+}
+function bind(id,handler){
+  const el=document.getElementById(id);
+  if(!el) return;
+  el.oninput=handler;
+  el.onkeydown=function(e){ if(e.key==="Enter"){ e.preventDefault(); flagMiss(missMessage()); } };
+}
+function mirror(ids,val){
+  ids.forEach(function(id){
+    const b=document.getElementById(id);
+    if(b && b.value!==val) b.value=val;
+  });
+}
+function setCls(el,cls){ if(el && el.className!==cls) el.className=cls; }
+function paint(ids,ok,base){
+  ids.forEach(function(id){ setCls(document.getElementById(id), base+(ok?" ok":"")); });
+}
+function focusId(id){ const el=document.getElementById(id); if(el) el.focus(); }
+
+function onExpand(e){
+  const id=e.target.id, w=id[1], i=+id.slice(2);
+  S.expIn[w][i]=e.target.value;
+  setCls(e.target,"box term"+(expOK(w,i)?" ok":""));
+  clearTimers();
+  if(expandAllDone()){ later(430,function(){ S.hint=false; advance(); }); return; }
+  if(expOK(w,i)){ const nx=firstEmptyExpand(); if(nx) focusId(nx); }
+}
+function onCollect(e){
+  const id=e.target.id, w=id[1], i=+id.slice(2);
+  S.colIn[w][i]=e.target.value;
+  setCls(e.target,"box term"+(colOK(w,i)?" ok":""));
+  clearTimers();
+  if(collectAllDone()){ later(430,function(){ S.hint=false; advance(); }); return; }
+  if(colOK(w,i)){ const nx=firstEmptyCollect(); if(nx) focusId(nx); }
+}
+function onOp(e){
+  S.opIn=e.target.value; mirror(["oA","oB"],S.opIn);
+  const hit=opMatch();
+  paint(["oA","oB"],!!hit,"box term");
+  clearTimers();
+  if(hit) later(340,function(){
+    S.hint=false; useRoute(hit); S.p.routeFixed=true; setPhase("cancel"+mno());
+  });
+}
+function onDiv(e){
+  S.divIn=e.target.value; mirror(["dA","dB"],S.divIn);
+  const m=curMove(), n=mno(), ok=parseInt2(S.divIn)===m.a;
+  paint(["dA","dB"],ok,"box den");
+  clearTimers();
+  if(ok) later(340,function(){ S.hint=false; setPhase("cancel"+n); });
+}
+function onRes(e){
+  S.resIn=e.target.value;
+  const m=curMove(), isVar=(m.kind==="var");
+  const ok=resOK(m);
+  paint(["rv"],ok,"box "+(isVar?"term":"mini"));
+  clearTimers();
+  if(ok) later(320,function(){
+    S.hint=false;
+    if(S.p.steps[S.si+1]==="solved") finish(); else advance();
+  });
+}
+function onAns(e){
+  S.ansIn=e.target.value;
+  const m=curMove(), ok=parseInt2(S.ansIn)===m.res;
+  paint(["ans"],ok,"box wide");
+  clearTimers();
+  if(ok) later(300,finish);
+}
+
+/* ============ choosing an operation ============ */
+function chooseOp(kind,btn){
+  const n=mno();
+  S.pickedOp=null;
+  const opts=liveMoves();
+  if(!opts.length) return;
+  const hit=opts.filter(function(m){ return kind===(m.kind==="div"?"divide":m.op); });
+  if(hit.length){
+    S.opIn=""; S.divIn=""; S.resIn=""; S.ansIn=""; S.hint=false;
+    S.pickedOp=kind;
+    /* if only one of the two routes uses this operation, pressing it has
+       already chosen the route */
+    if(hit.length===1 && opts.length>1) useRoute(hit[0]);
+    setPhase("op"+n);
+    return;
+  }
+  S.clean=false; Shell.shake(btn);
+  flagMiss(wrongOpMsg(opts[0],kind));
+}
+function wrongOpMsg(m,pressed){
+  const V=S.p.V;
+  if(m.kind==="div"){
+    if(pressed==="multiply") return "Multiplying makes the coefficient bigger, not smaller. "
+      + V+" is multiplied by "+dash(String(m.a))+" \u2014 divide it away.";
+    return "Adding or subtracting will not free "+V+" from a coefficient \u2014 it is multiplied by "
+      + dash(String(m.a))+".";
+  }
+  if(pressed==="multiply"||pressed==="divide")
+    return "There is nothing to divide out yet \u2014 what is in the way is "
+      + (m.kind==="var" ? "another "+V+" term, and it has to be added or subtracted off first"
+                        : "a loose number, so add or subtract it off")+".";
+  return "That moves the wrong way \u2014 it makes that side bigger instead of clearing the term.";
+}
+
+/* ============ reading a vanished variable ============ */
+function chooseVerdict(v,btn){
+  const p=S.p;
+  if(v===p.special){
+    S.hint=false;
+    Shell.solved(S.clean);
+    setPhase("wrapup");
+    return;
+  }
+  S.clean=false; Shell.shake(btn);
+  const st=p.moves[0].after;
+  const line=dash(String(st.lb))+" = "+dash(String(st.rb));
+  if(v==="zero")
+    flagMiss("Not "+p.V+" = 0 \u2014 there is no "+p.V+" left to be zero. Every "+p.V
+      + " went when you cleared them, and "+line+" says nothing about "+p.V+" at all.");
+  else if(p.special==="none")
+    flagMiss("Look at "+line+" again. Is that true? If a statement with no "+p.V
+      + " in it is false, then no value of "+p.V+" can make the equation work.");
+  else
+    flagMiss("Look at "+line+" again. That one is true \u2014 and it stays true whatever "
+      + p.V+" is, so every number is a solution.");
+}
+
+document.addEventListener("keydown",function(e){
+  if(Shell.activeEng!==KEY) return;
+  if(e.key==="Enter" && (S.phase==="check"||S.phase==="wrapup")) nextProblem();
+});
+
+return {start:begin};
+
+})();
+
+Shell.next();
+</script>
+</body>
+</html>
